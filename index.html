@@ -4,108 +4,230 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chess Helper</title>
-<link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
 <style>
 body{background:#12121a;color:#fff;font-family:sans-serif;margin:0;padding:8px;text-align:center}
-#board{width:100%;max-width:400px;margin:10px auto}
+#board{display:grid;grid-template-columns:repeat(8,1fr);width:100%;max-width:360px;aspect-ratio:1;margin:10px auto;border:2px solid #444}
+.sq{display:flex;justify-content:center;align-items:center;font-size:6vw;cursor:pointer;user-select:none}
+.light{background:#f0d9b5}
+.dark{background:#b58863}
+.sel{outline:3px solid #f5c518}
 #status{background:#1e1e2a;padding:8px;border-radius:8px;margin:8px 0;min-height:24px}
 button{background:#f5c518;color:#000;border:0;border-radius:8px;padding:10px 16px;font-weight:bold;margin:4px;font-size:15px}
 </style>
 </head>
 <body>
 <h2>♟ Chess Helper</h2>
-<div id="status">جاهز</div>
+<div id="status">جاهز. حرك قطعة والبوت يرد.</div>
 <div id="board"></div>
 <div>
 <button id="reset">لعبة جديدة</button>
 <button id="undo">تراجع</button>
 <button id="flip">اقلب البورد</button>
 </div>
-
-<script src="https://unpkg.com/jquery@3.7.1/dist/jquery.min.js"></script>
-<script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
-<script src="https://unpkg.com/chess.js@0.10.3/chess.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js"></script>
 <script>
-const statusEl = document.getElementById('status');
-const game = new Chess();
-let board, sf, thinking = false;
+const PIECES = {
+  'r':'♜','n':'♞','b':'♝','q':'♛','k':'♚','p':'♟',
+  'R':'♖','N':'♘','B':'♗','Q':'♕','K':'♔','P':'♙'
+};
+let board, turn = 'w', selected = null, flipped = false;
 
-function updateStatus(msg) { statusEl.textContent = msg; }
+function initialBoard() {
+  return [
+    ['r','n','b','q','k','b','n','r'],
+    ['p','p','p','p','p','p','p','p'],
+    ['','','','','','','',''],
+    ['','','','','','','',''],
+    ['','','','','','','',''],
+    ['','','','','','','',''],
+    ['P','P','P','P','P','P','P','P'],
+    ['R','N','B','Q','K','B','N','R']
+  ];
+}
 
-function initEngine() {
-  return new Promise((resolve, reject) => {
-    try {
-      sf = Stockfish();
-      sf.onmessage = (e) => {
-        if (e.includes('bestmove')) {
-          const m = e.match(/bestmove\s+(\S+)/);
-          if (m) makeEngineMove(m[1]);
-        }
-      };
-      resolve();
-    } catch (err) {
-      reject(err);
-    }
+function render() {
+  const el = document.getElementById('board');
+  el.innerHTML = '';
+  const rows = flipped ? [...board].reverse() : board;
+  rows.forEach((row, r) => {
+    const cells = flipped ? [...row].reverse() : row;
+    cells.forEach((p, c) => {
+      const d = document.createElement('div');
+      const isLight = (r + c) % 2 === 0;
+      d.className = 'sq ' + (isLight ? 'light' : 'dark');
+      d.textContent = PIECES[p] || '';
+      d.dataset.r = flipped ? 7 - r : r;
+      d.dataset.c = flipped ? 7 - c : c;
+      if (selected && +d.dataset.r === selected.r && +d.dataset.c === selected.c) d.classList.add('sel');
+      d.onclick = () => onCell(+d.dataset.r, +d.dataset.c);
+      el.appendChild(d);
+    });
   });
 }
 
-function makeEngineMove(move) {
-  const from = move.slice(0, 2);
-  const to = move.slice(2, 4);
-  const prom = move.length > 4 ? move[4] : 'q';
-  const result = game.move({ from, to, promotion: prom });
-  if (result) {
-    board.position(game.fen());
-    updateStatus('البوت لعب: ' + result.san);
-    thinking = false;
-  } else {
-    updateStatus('خطأ في نقلة المحرك: ' + move);
-    thinking = false;
+function onCell(r, c) {
+  if (selected) {
+    if (tryMove(selected.r, selected.c, r, c)) {
+      selected = null;
+      render();
+      return;
+    }
   }
+  const p = board[r][c];
+  if (p && isWhite(p) === (turn === 'w')) {
+    selected = { r, c };
+  } else {
+    selected = null;
+  }
+  render();
+}
+
+function isWhite(p) { return p === p.toUpperCase() && p !== ''; }
+
+function tryMove(fr, fc, tr, tc) {
+  const p = board[fr][fc];
+  if (!p) return false;
+  if (isWhite(p) !== (turn === 'w')) return false;
+  if (fr === tr && fc === tc) return false;
+  const target = board[tr][tc];
+  if (target && isWhite(target) === isWhite(p)) return false;
+
+  const snapshot = JSON.parse(JSON.stringify(board));
+  board[tr][tc] = p;
+  board[fr][fc] = '';
+  if (inCheck(turn)) {
+    board = snapshot;
+    return false;
+  }
+  turn = turn === 'w' ? 'b' : 'w';
+  setTimeout(askEngine, 100);
+  return true;
+}
+
+function inCheck(side) {
+  const king = side === 'w' ? 'K' : 'k';
+  let kr = -1, kc = -1;
+  board.forEach((row, r) => row.forEach((p, c) => { if (p === king) { kr = r; kc = c; } }));
+  if (kr === -1) return false;
+  return isAttacked(kr, kc, side === 'w' ? 'b' : 'w');
+}
+
+function isAttacked(r, c, by) {
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+    const p = board[i][j];
+    if (p && isWhite(p) === (by === 'w') && canAttack(p, i, j, r, c)) return true;
+  }
+  return false;
+}
+
+function canAttack(p, fr, fc, tr, tc) {
+  const dr = tr - fr, dc = tc - fc;
+  const adr = Math.abs(dr), adc = Math.abs(dc);
+  const type = p.toLowerCase();
+  if (type === 'p') {
+    const dir = isWhite(p) ? -1 : 1;
+    return dr === dir && adc === 1;
+  }
+  if (type === 'n') return (adr === 2 && adc === 1) || (adr === 1 && adc === 2);
+  if (type === 'b') {
+    if (adr !== adc) return false;
+    return clearPath(fr, fc, tr, tc);
+  }
+  if (type === 'r') {
+    if (dr !== 0 && dc !== 0) return false;
+    return clearPath(fr, fc, tr, tc);
+  }
+  if (type === 'q') {
+    if (adr === adc || dr === 0 || dc === 0) return clearPath(fr, fc, tr, tc);
+    return false;
+  }
+  if (type === 'k') return adr <= 1 && adc <= 1;
+  return false;
+}
+
+function clearPath(fr, fc, tr, tc) {
+  const sr = Math.sign(tr - fr), sc = Math.sign(tc - fc);
+  let r = fr + sr, c = fc + sc;
+  while (r !== tr || c !== tc) {
+    if (board[r][c]) return false;
+    r += sr; c += sc;
+  }
+  return true;
+}
+
+function allMoves(side) {
+  const moves = [];
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const p = board[r][c];
+    if (p && isWhite(p) === (side === 'w')) {
+      for (let tr = 0; tr < 8; tr++) for (let tc = 0; tc < 8; tc++) {
+        if (r === tr && c === tc) continue;
+        const target = board[tr][tc];
+        if (target && isWhite(target) === (side === 'w')) continue;
+        if (canAttack(p, r, c, tr, tc)) {
+          const snap = JSON.parse(JSON.stringify(board));
+          board[tr][tc] = p; board[r][c] = '';
+          if (!inCheck(side)) moves.push({ fr: r, fc: c, tr, tc });
+          board = snap;
+        }
+      }
+    }
+  }
+  return moves;
+}
+
+function value(p) { return { p:1, n:3, b:3, r:5, q:9, k:0 }[p.toLowerCase()] || 0; }
+
+function evalBoard() {
+  let s = 0;
+  board.forEach(row => row.forEach(p => { if (p) s += isWhite(p) ? value(p) : -value(p); }));
+  return s;
+}
+
+function bestMove(side) {
+  const moves = allMoves(side);
+  if (!moves.length) return null;
+  let best = null, bestScore = side === 'w' ? -Infinity : Infinity;
+  for (const m of moves) {
+    const snap = JSON.parse(JSON.stringify(board));
+    const p = board[m.fr][m.fc];
+    board[m.tr][m.tc] = p; board[m.fr][m.fc] = '';
+    const s = evalBoard();
+    board = snap;
+    if ((side === 'w' && s > bestScore) || (side === 'b' && s < bestScore)) {
+      bestScore = s; best = m;
+    }
+  }
+  return best;
 }
 
 function askEngine() {
-  if (thinking || game.game_over()) return;
-  thinking = true;
-  updateStatus('البوت يفكر...');
-  sf.postMessage('position fen ' + game.fen());
-  sf.postMessage('go depth 15');
+  if (turn === 'w') return;
+  document.getElementById('status').textContent = 'البوت يفكر...';
+  setTimeout(() => {
+    const m = bestMove('b');
+    if (!m) { document.getElementById('status').textContent = 'لا توجد نقلات'; return; }
+    const p = board[m.fr][m.fc];
+    board[m.tr][m.tc] = p;
+    board[m.fr][m.fc] = '';
+    turn = 'w';
+    document.getElementById('status').textContent = 'البوت لعب. دورك.';
+    render();
+  }, 100);
 }
 
-board = Chessboard('board', {
-  draggable: true,
-  position: 'start',
-  orientation: 'white',
-  onDrop: (source, target) => {
-    const move = game.move({ from: source, to: target, promotion: 'q' });
-    if (move === null) return 'snapback';
-    updateStatus('أنت لعبت: ' + move.san);
-    setTimeout(askEngine, 100);
-  },
-  onSnapEnd: () => board.position(game.fen())
-});
-
 document.getElementById('reset').onclick = () => {
-  game.reset();
-  board.start();
-  updateStatus('لعبة جديدة');
-  thinking = false;
+  board = initialBoard(); turn = 'w'; selected = null; flipped = false;
+  document.getElementById('status').textContent = 'لعبة جديدة';
+  render();
 };
-
 document.getElementById('undo').onclick = () => {
-  game.undo();
-  game.undo();
-  board.position(game.fen());
-  updateStatus('تم التراجع');
-  thinking = false;
+  // بسيطة: نرجع لبداية اللعبة فقط، أو ننفذ undo عند الحاجة
+  document.getElementById('status').textContent = 'تراجع غير مدعوم حالياً';
 };
+document.getElementById('flip').onclick = () => { flipped = !flipped; render(); };
 
-document.getElementById('flip').onclick = () => board.flip();
-
-initEngine().then(() => {
-  updateStatus('جاهز. حرك قطعة، والبوت يرد.');
-});
+board = initialBoard();
+render();
 </script>
 </body>
 </html>
