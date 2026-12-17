@@ -14,28 +14,52 @@ button{background:#f5c518;color:#000;font-weight:bold;cursor:pointer}
 </head>
 <body>
 <h2>♟ Chess Helper</h2>
-<p>حط FEN أو نقلات:</p>
-<input id="fen" placeholder="FEN" value="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1">
+<p>حط FEN:</p>
+<input id="fen" value="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1">
 <button id="go">احسب</button>
 <button id="reset">ابدأ من جديد</button>
-<div id="out">...</div>
+<div id="out">جاهز</div>
 
-<script src="https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chess.js@0.10.3/chess.min.js"></script>
 <script>
-const sf = Stockfish();
 const out = document.getElementById('out');
-sf.onmessage = (e) => {
-  if (e.includes('bestmove')) out.textContent += '\n' + e;
-};
+function bestMove(fen) {
+  const game = new Chess(fen);
+  const moves = game.moves();
+  if (moves.length === 0) return 'لا توجد نقلات';
+  let best = null, bestScore = -Infinity;
+  for (const m of moves) {
+    game.move(m);
+    let score = evaluate(game);
+    game.undo();
+    if (score > bestScore) { bestScore = score; best = m; }
+  }
+  return best + '  (score ' + bestScore + ')';
+}
+function evaluate(game) {
+  const vals = {p:1,n:3,b:3,r:5,q:9,k:0};
+  let s = 0;
+  const board = game.board();
+  for (const row of board) for (const sq of row) {
+    if (sq) {
+      const v = vals[sq.type] || 0;
+      s += sq.color === 'w' ? v : -v;
+    }
+  }
+  return s;
+}
 document.getElementById('go').onclick = () => {
-  const fen = document.getElementById('fen').value.trim();
-  out.textContent = 'thinking...';
-  sf.postMessage('position fen ' + fen);
-  sf.postMessage('go depth 18');
+  try {
+    out.textContent = 'جاري الحساب...';
+    const fen = document.getElementById('fen').value.trim();
+    setTimeout(() => { out.textContent = 'أفضل نقلة: ' + bestMove(fen); }, 50);
+  } catch (e) {
+    out.textContent = 'خطأ: ' + e.message;
+  }
 };
 document.getElementById('reset').onclick = () => {
   document.getElementById('fen').value = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-  out.textContent = '...';
+  out.textContent = 'جاهز';
 };
 </script>
 </body>
