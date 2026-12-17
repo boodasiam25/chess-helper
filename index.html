@@ -6,14 +6,16 @@
 <title>Chess Helper</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
 <style>
-body{background:#15151f;color:#fff;font-family:system-ui,sans-serif;margin:0;padding:10px;text-align:center}
-h2{margin:6px 0;color:#f5c518}
-#board{width:100%;max-width:420px;margin:12px auto;border-radius:8px;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.6)}
-#status{background:#22222e;padding:10px;border-radius:8px;margin:8px auto;max-width:420px;font-weight:600}
-.controls{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+body{background:#312e2b;color:#fff;font-family:system-ui,sans-serif;margin:0;padding:8px;text-align:center}
+h2{color:#f5c518;margin:6px 0}
+#board{width:100%;max-width:420px;margin:12px auto;border-radius:6px;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.6)}
+.white-1e1d7{background-color:#EEEED2!important}
+.black-3c85d{background-color:#769656!important}
+#status{background:#262421;padding:10px;border-radius:8px;margin:8px auto;max-width:420px;font-weight:600}
+.controls{display:flex;justify-content:center;gap:8px;margin-top:6px}
 button{background:#f5c518;color:#111;border:0;border-radius:8px;padding:10px 16px;font-weight:700;font-size:15px;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.4)}
 button:active{transform:scale(.97)}
-.info{font-size:13px;color:#9aa;margin-top:4px}
+.info{font-size:12px;color:#aaa;margin-top:4px}
 </style>
 </head>
 <body>
@@ -38,6 +40,19 @@ const game = new Chess();
 let board, sf, thinking = false;
 
 function setStatus(s){ statusEl.textContent = s; }
+
+function pieceTheme(piece) {
+  const map = {
+    wp:'♙', wn:'♘', wb:'♗', wr:'♖', wq:'♕', wk:'♔',
+    bp:'♟', bn:'♞', bb:'♝', br:'♜', bq:'♛', bk:'♚'
+  };
+  const ch = map[piece] || '';
+  const isW = piece[0] === 'w';
+  const fill = isW ? '#ffffff' : '#262421';
+  const stroke = isW ? '#262421' : '#ffffff';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><text x="32" y="48" font-size="50" text-anchor="middle" fill="${fill}" stroke="${stroke}" stroke-width="2">${ch}</text></svg>`;
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+}
 
 function initEngine() {
   return new Promise((resolve, reject) => {
@@ -76,7 +91,7 @@ function askEngine() {
 board = Chessboard('board', {
   draggable: true,
   position: 'start',
-  pieceTheme: 'https://cdn.jsdelivr.net/npm/@chrisoakman/chessboardjs@1.0.0/img/chesspieces/wikipedia/{piece}.png',
+  pieceTheme: pieceTheme,
   onDrop: (source, target) => {
     const move = game.move({ from: source, to: target, promotion: 'q' });
     if (move === null) return 'snapback';
