@@ -4,63 +4,108 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chess Helper</title>
+<link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
 <style>
-body{background:#12121a;color:#fff;font-family:sans-serif;margin:0;padding:16px}
-input,button{font-size:16px;padding:10px;margin:4px;border-radius:8px;border:1px solid #333}
-input{background:#1e1e2a;color:#fff;width:95%}
-button{background:#f5c518;color:#000;font-weight:bold;cursor:pointer}
-#out{white-space:pre-wrap;margin-top:16px;background:#1e1e2a;padding:12px;border-radius:8px;min-height:80px}
+body{background:#12121a;color:#fff;font-family:sans-serif;margin:0;padding:8px;text-align:center}
+#board{width:100%;max-width:400px;margin:10px auto}
+#status{background:#1e1e2a;padding:8px;border-radius:8px;margin:8px 0;min-height:24px}
+button{background:#f5c518;color:#000;border:0;border-radius:8px;padding:10px 16px;font-weight:bold;margin:4px;font-size:15px}
 </style>
 </head>
 <body>
 <h2>♟ Chess Helper</h2>
-<p>حط FEN:</p>
-<input id="fen" value="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1">
-<button id="go">احسب</button>
-<button id="reset">ابدأ من جديد</button>
-<div id="out">جاهز</div>
+<div id="status">جاهز</div>
+<div id="board"></div>
+<div>
+<button id="reset">لعبة جديدة</button>
+<button id="undo">تراجع</button>
+<button id="flip">اقلب البورد</button>
+</div>
 
-<script src="https://cdn.jsdelivr.net/npm/chess.js@0.10.3/chess.min.js"></script>
+<script src="https://unpkg.com/jquery@3.7.1/dist/jquery.min.js"></script>
+<script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+<script src="https://unpkg.com/chess.js@0.10.3/chess.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js"></script>
 <script>
-const out = document.getElementById('out');
-function bestMove(fen) {
-  const game = new Chess(fen);
-  const moves = game.moves();
-  if (moves.length === 0) return 'لا توجد نقلات';
-  let best = null, bestScore = -Infinity;
-  for (const m of moves) {
-    game.move(m);
-    let score = evaluate(game);
-    game.undo();
-    if (score > bestScore) { bestScore = score; best = m; }
-  }
-  return best + '  (score ' + bestScore + ')';
-}
-function evaluate(game) {
-  const vals = {p:1,n:3,b:3,r:5,q:9,k:0};
-  let s = 0;
-  const board = game.board();
-  for (const row of board) for (const sq of row) {
-    if (sq) {
-      const v = vals[sq.type] || 0;
-      s += sq.color === 'w' ? v : -v;
+const statusEl = document.getElementById('status');
+const game = new Chess();
+let board, sf, thinking = false;
+
+function updateStatus(msg) { statusEl.textContent = msg; }
+
+function initEngine() {
+  return new Promise((resolve, reject) => {
+    try {
+      sf = Stockfish();
+      sf.onmessage = (e) => {
+        if (e.includes('bestmove')) {
+          const m = e.match(/bestmove\s+(\S+)/);
+          if (m) makeEngineMove(m[1]);
+        }
+      };
+      resolve();
+    } catch (err) {
+      reject(err);
     }
-  }
-  return s;
+  });
 }
-document.getElementById('go').onclick = () => {
-  try {
-    out.textContent = 'جاري الحساب...';
-    const fen = document.getElementById('fen').value.trim();
-    setTimeout(() => { out.textContent = 'أفضل نقلة: ' + bestMove(fen); }, 50);
-  } catch (e) {
-    out.textContent = 'خطأ: ' + e.message;
+
+function makeEngineMove(move) {
+  const from = move.slice(0, 2);
+  const to = move.slice(2, 4);
+  const prom = move.length > 4 ? move[4] : 'q';
+  const result = game.move({ from, to, promotion: prom });
+  if (result) {
+    board.position(game.fen());
+    updateStatus('البوت لعب: ' + result.san);
+    thinking = false;
+  } else {
+    updateStatus('خطأ في نقلة المحرك: ' + move);
+    thinking = false;
   }
-};
+}
+
+function askEngine() {
+  if (thinking || game.game_over()) return;
+  thinking = true;
+  updateStatus('البوت يفكر...');
+  sf.postMessage('position fen ' + game.fen());
+  sf.postMessage('go depth 15');
+}
+
+board = Chessboard('board', {
+  draggable: true,
+  position: 'start',
+  orientation: 'white',
+  onDrop: (source, target) => {
+    const move = game.move({ from: source, to: target, promotion: 'q' });
+    if (move === null) return 'snapback';
+    updateStatus('أنت لعبت: ' + move.san);
+    setTimeout(askEngine, 100);
+  },
+  onSnapEnd: () => board.position(game.fen())
+});
+
 document.getElementById('reset').onclick = () => {
-  document.getElementById('fen').value = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-  out.textContent = 'جاهز';
+  game.reset();
+  board.start();
+  updateStatus('لعبة جديدة');
+  thinking = false;
 };
+
+document.getElementById('undo').onclick = () => {
+  game.undo();
+  game.undo();
+  board.position(game.fen());
+  updateStatus('تم التراجع');
+  thinking = false;
+};
+
+document.getElementById('flip').onclick = () => board.flip();
+
+initEngine().then(() => {
+  updateStatus('جاهز. حرك قطعة، والبوت يرد.');
+});
 </script>
 </body>
 </html>
